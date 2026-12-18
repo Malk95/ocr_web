@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwriting to text</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{
+  --bg:#04070D; --navy:#0A1B36; --blue:#3C8CFF; --sky:#7DBDF5;
+  --ink:#E9EFFB; --mute:#8793AA; --edge:rgba(160,200,255,.16);
+  --ok:#6FE0A8; --err:#FF9A91;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  font-family:"Outfit","Segoe UI",Arial,sans-serif;
+  background:var(--bg); color:var(--ink); line-height:1.6;
+  min-height:100vh; overflow-x:hidden; position:relative;
+}
+
+/* ---------- Background ---------- */
+.bg{position:fixed;inset:0;z-index:0;pointer-events:none}
+.bg::before{
+  content:"";position:absolute;inset:0;
+  background:
+    radial-gradient(ellipse 85% 42% at 50% 108%, rgba(60,140,255,.55), transparent 70%),
+    radial-gradient(ellipse 55% 30% at 15% -5%, rgba(125,189,245,.14), transparent 70%),
+    linear-gradient(180deg, #04070D 0%, #07122A 70%, #0A1B36 100%);
+}
+.bg::after{
+  content:"";position:absolute;inset:0;opacity:.07;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+main{position:relative;z-index:1;max-width:1040px;margin:0 auto;padding:64px 22px 72px}
+
+/* ---------- Header ---------- */
+header{text-align:center;margin-bottom:44px}
+h1{
+  margin:0 0 16px;font-weight:300;line-height:1.15;letter-spacing:-.02em;
+  font-size:clamp(34px,6vw,64px);
+}
+h1 em{font-style:normal;color:var(--sky)}
+.sub{margin:0 auto;color:var(--mute);max-width:54ch;font-weight:300;font-size:18px}
+
+/* ---------- Glass cards ---------- */
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:stretch}
+@media (max-width:800px){.stage{grid-template-columns:1fr}}
+.glass{
+  position:relative;border-radius:24px;padding:22px;
+  display:flex;flex-direction:column;gap:18px;
+  background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.02));
+  border:1px solid var(--edge);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 40px 90px -40px rgba(0,0,0,.9);
+  transition:border-color .5s,box-shadow .5s,opacity .5s,transform .5s;
+}
+.card-title{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px}
+.card-title h2{margin:0;font-size:18px;font-weight:400}
+
+/* ---------- Drop zone ---------- */
+.drop{
+  position:relative;flex:1;min-height:300px;border-radius:18px;cursor:pointer;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;
+  background:rgba(0,0,0,.28);border:1px solid rgba(160,200,255,.08);
+  transition:border-color .35s,background .35s,box-shadow .35s;
+}
+.drop::before{
+  content:"";position:absolute;width:270px;height:270px;border-radius:50%;
+  border:1px dashed rgba(125,189,245,.35);
+  animation:spin 60s linear infinite;
+  transition:opacity .4s,border-color .35s,transform .5s;
+}
+.drop:hover,.drop:focus-visible,.drop.over{
+  outline:none;border-color:rgba(125,189,245,.5);
+  box-shadow:0 0 60px -12px rgba(60,140,255,.55) inset;
+}
+.drop:hover::before,.drop.over::before{border-color:rgba(125,189,245,.8);transform:scale(1.05)}
+.drop.has::before{opacity:0}
+.drop-hint{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;color:var(--mute);font-weight:300;transition:opacity .3s,transform .3s}
+.drop.has .drop-hint{opacity:0;transform:scale(.96);pointer-events:none;position:absolute}
+.drop-ico{
+  width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:var(--ink);
+  background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.03));
+  border:1px solid var(--edge);transition:transform .35s,box-shadow .35s;
+}
+.drop:hover .drop-ico,.drop.over .drop-ico{transform:translateY(-3px);box-shadow:0 12px 34px -8px rgba(60,140,255,.8)}
+.drop input{display:none}
+.drop img{
+  max-width:100%;max-height:340px;border-radius:10px;display:block;position:relative;
+  animation:pop .5s cubic-bezier(.2,.8,.2,1);
+}
+@keyframes pop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Scan beam while reading */
+.beam{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s}
+.busy .beam{opacity:1}
+.beam::before{
+  content:"";position:absolute;left:0;right:0;height:90px;top:-90px;
+  background:linear-gradient(180deg,transparent,rgba(90,170,255,.38) 85%,rgba(170,215,255,.95));
+  border-bottom:1px solid rgba(190,225,255,.95);
+  animation:scan 1.7s ease-in-out infinite;
+}
+@keyframes scan{0%{top:-90px}100%{top:100%}}
+
+/* ---------- Buttons ---------- */
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{
+  font:inherit;font-weight:400;font-size:16px;color:var(--ink);cursor:pointer;
+  padding:12px 28px;border-radius:999px;border:1px solid var(--edge);
+  background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+  transition:transform .25s,box-shadow .3s,border-color .3s,background .3s,opacity .3s;
+}
+.btn:hover:not(:disabled){transform:translateY(-2px);border-color:rgba(125,189,245,.6)}
+.btn:active:not(:disabled){transform:translateY(0)}
+.btn:focus-visible{outline:2px solid var(--sky);outline-offset:3px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{
+  border-color:rgba(150,200,255,.5);color:#fff;
+  background:linear-gradient(180deg,#5AA2FF,#2F6FE0);
+  box-shadow:0 10px 32px -10px rgba(60,140,255,.9);
+}
+.btn.primary:hover:not(:disabled){box-shadow:0 16px 44px -10px rgba(80,160,255,1)}
+.icon-btn{
+  width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;
+}
+.icon-btn svg{grid-area:1/1;transition:opacity .25s,transform .3s}
+.icon-btn .i-check{opacity:0;transform:scale(.6);color:var(--ok)}
+.icon-btn.copied .i-copy{opacity:0;transform:scale(.6)}
+.icon-btn.copied .i-check{opacity:1;transform:scale(1)}
+.dots span{display:inline-block;animation:blink 1.2s infinite both}
+.dots span:nth-child(2){animation-delay:.2s}
+.dots span:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+
+.status{min-height:24px;font-size:14px;color:var(--mute);transition:color .3s}
+.status.err{color:var(--err)}
+.status.ok{color:var(--ok)}
+
+/* ---------- Result card ---------- */
+#resultCard{opacity:.55}
+#resultCard.on{opacity:1;border-color:rgba(125,189,245,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 70px -20px rgba(60,140,255,.7),0 40px 90px -40px rgba(0,0,0,.9)}
+textarea{
+  flex:1;min-height:200px;width:100%;resize:vertical;
+  font-family:"JetBrains Mono",Consolas,monospace;font-size:15px;line-height:1.8;color:var(--ink);
+  background:rgba(0,0,0,.3);border:1px solid rgba(160,200,255,.08);border-radius:16px;padding:16px;
+  transition:border-color .3s;
+}
+textarea::placeholder{color:#55627A;font-family:"Outfit",sans-serif}
+textarea:focus-visible{outline:none;border-color:rgba(125,189,245,.5)}
+.pv-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s ease}
+.pv-wrap.show{grid-template-rows:1fr}
+.pv-wrap>div{overflow:hidden}
+.preview{
+  overflow-x:auto;padding:12px 16px;border-radius:16px;
+  background:rgba(125,189,245,.07);border:1px solid rgba(125,189,245,.2);
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<main>
+  <header>
+    <h1>Turn your handwriting into <em>text you can copy</em></h1>
+    <p class="sub">Upload a photo of handwritten notes or equations and get clean, editable text in seconds.</p>
+  </header>
+
+  <div class="stage">
+    <section class="glass" aria-labelledby="h-in">
+      <div class="card-title"><h2 id="h-in">Image</h2></div>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose an image or drag it here">
+        <input type="file" id="file" accept="image/*">
+        <div class="drop-hint" id="hint">
+          <div class="drop-ico">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          </div>
+          <span>Drag an image here, click to browse,<br>or paste with Ctrl+V</span>
+        </div>
+        <div class="beam" aria-hidden="true"></div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="go" disabled>Extract text</button>
+        <button class="btn" id="clear" disabled>New image</button>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="glass" id="resultCard" aria-labelledby="h-out">
+      <div class="card-title">
+        <h2 id="h-out">Extracted text</h2>
+        <button class="btn icon-btn" id="copy" disabled aria-label="Copy text" title="Copy">
+          <svg class="i-copy" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+          <svg class="i-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </button>
+      </div>
+      <textarea id="out" placeholder="Your text will appear here" spellcheck="false"></textarea>
+      <div class="pv-wrap" id="pvWrap"><div><div class="preview" id="preview" aria-label="Equation preview"></div></div></div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+/* ============================================================
+   Developer only: put the Colab server URL here,
+   or open the page once as  index.html?api=https://xxxx.trycloudflare.com
+   (it gets saved in the browser; nothing about it is shown to users)
+   ============================================================ */
+const API_URL = "";
+
+(function(){
+  const $ = id => document.getElementById(id);
+  const drop=$('drop'), file=$('file'), go=$('go'), clr=$('clear'), out=$('out'),
+        statusEl=$('status'), copyBtn=$('copy'), prev=$('preview'), pvWrap=$('pvWrap'),
+        resultCard=$('resultCard');
+  let current=null, typing=null, objectUrl=null;
+
+  function apiBase(){
+    try{
+      const q=new URLSearchParams(location.search).get('api');
+      if(q){ localStorage.setItem('hw_api',q); }
+      return (q || localStorage.getItem('hw_api') || API_URL || '').trim().replace(/\/+$/,'');
+    }catch(e){ return (API_URL||'').trim().replace(/\/+$/,''); }
+  }
+
+  function setStatus(msg,kind){ statusEl.textContent=msg||''; statusEl.className='status'+(kind?' '+kind:''); }
+
+  function setFile(f){
+    if(!f || !f.type.startsWith('image/')){ setStatus('Please choose an image file (JPG or PNG).','err'); return; }
+    current=f;
+    if(objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl=URL.createObjectURL(f);
+    drop.querySelectorAll('img').forEach(i=>i.remove());
+    const img=new Image(); img.src=objectUrl; img.alt='Uploaded image';
+    drop.insertBefore(img, $('hint'));
+    drop.classList.add('has');
+    go.disabled=false; clr.disabled=false; setStatus('');
+    clearResult();
+  }
+
+  function clearResult(){
+    if(typing){ clearInterval(typing); typing=null; }
+    out.value=''; prev.innerHTML=''; pvWrap.classList.remove('show');
+    copyBtn.disabled=true; copyBtn.classList.remove('copied'); resultCard.classList.remove('on');
+  }
+
+  function reset(){
+    current=null; file.value='';
+    drop.querySelectorAll('img').forEach(i=>i.remove());
+    drop.classList.remove('has','busy');
+    go.disabled=true; clr.disabled=true; clearResult(); setStatus('');
+  }
+
+  /* Upload */
+  drop.addEventListener('click',()=>{ if(!drop.classList.contains('busy')) file.click(); });
+  drop.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); file.click(); }});
+  file.addEventListener('change',()=>setFile(file.files[0]));
+  ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+  drop.addEventListener('drop',e=>setFile(e.dataTransfer.files[0]));
+  document.addEventListener('paste',e=>{
+    const item=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));
+    if(item) setFile(item.getAsFile());
+  });
+  clr.addEventListener('click',reset);
+
+  /* Equation preview (when the text is valid LaTeX) */
+  function showPreview(){
+    prev.innerHTML='';
+    let ok=false;
+    if(out.value.trim() && window.katex){
+      try{ katex.render(out.value, prev, {throwOnError:true, displayMode:true}); ok=true; }catch(e){ prev.innerHTML=''; }
+    }
+    pvWrap.classList.toggle('show', ok);
+  }
+  out.addEventListener('input',()=>{ copyBtn.disabled=!out.value; showPreview(); });
+
+  /* Progressive reveal */
+  function reveal(text){
+    out.value=''; resultCard.classList.add('on');
+    const chunk=Math.max(1,Math.ceil(text.length/30)); let i=0;
+    typing=setInterval(()=>{
+      i+=chunk; out.value=text.slice(0,i);
+      if(i>=text.length){ clearInterval(typing); typing=null; out.value=text; copyBtn.disabled=false; showPreview(); }
+    },22);
+  }
+
+  copyBtn.addEventListener('click',async()=>{
+    try{ await navigator.clipboard.writeText(out.value); }
+    catch(e){ out.select(); document.execCommand('copy'); }
+    copyBtn.classList.add('copied');
+    setTimeout(()=>copyBtn.classList.remove('copied'),1600);
+  });
+
+  /* Extract */
+  go.addEventListener('click',async()=>{
+    if(!current) return;
+    const base=apiBase();
+    clearResult();
+    go.disabled=true; clr.disabled=true; drop.classList.add('busy');
+    go.innerHTML='Reading<span class="dots"><span>.</span><span>.</span><span>.</span></span>';
+    setStatus('');
+    try{
+      if(!base) throw new Error('config');
+      const fd=new FormData(); fd.append('image',current);
+      const r=await fetch(base+'/predict',{method:'POST',body:fd,headers:{'ngrok-skip-browser-warning':'1'}});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok || j.error) throw new Error(j.error||('HTTP '+r.status));
+      const text=(j.text||'').trim();
+      if(!text){ setStatus("Couldn't read anything from this image. Try a clearer photo with better lighting.",'err'); }
+      else{ reveal(text); setStatus('Done. You can edit the text before copying.','ok'); }
+    }catch(e){
+      console.error('[handwriting-reader]',e);
+      setStatus('Something went wrong while reading the image. Please try again in a moment.','err');
+    }finally{
+      go.textContent='Extract text'; go.disabled=false; clr.disabled=false; drop.classList.remove('busy');
+    }
+  });
+})();
+</script>
+</body>
+</html>
